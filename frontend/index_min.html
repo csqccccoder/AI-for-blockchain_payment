@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AI Agent Payment Terminal</title>
+  <style>
+    body{ font-family:system-ui,-apple-system,sans-serif; margin:24px; background:#0d0d0d; color:#e0e0e0; }
+    .card{ max-width:700px; margin:0 auto; padding:24px; border-radius:16px; background:#1a1a1a; box-shadow:0 4px 20px rgba(0,0,0,0.5); border:1px solid #333; }
+    h1{ font-size:22px; text-align:center; color:#f0f0f0; margin-bottom:20px; }
+    
+    /* 汇率看板样式 */
+    .fx-dashboard { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+    .fx-item { background: #262626; padding: 12px; border-radius: 10px; text-align: center; border: 1px solid #444; position: relative; }
+    .fx-item.recommended { border-color: #4a90e2; box-shadow: 0 0 10px rgba(74,144,226,0.3); }
+    .fx-label { font-size: 12px; color: #888; }
+    .fx-rate { font-size: 16px; font-weight: bold; color: #4a90e2; margin: 4px 0; }
+    .ai-badge { position: absolute; top: -10px; right: -5px; background: #4a90e2; color: white; font-size: 10px; padding: 2px 6px; border-radius: 10px; }
+
+    input, select { width:100%; padding:12px; border:1px solid #444; border-radius:8px; margin-bottom:12px; box-sizing:border-box; background:#222; color:#eee; }
+    .input-group { display: flex; gap: 10px; }
+    button { width: 100%; padding:14px; border-radius:8px; border:none; background:#4a90e2; color:white; font-weight:600; cursor:pointer; }
+    button:disabled { background:#555; }
+    
+    .status-panel { padding:16px; background:#262626; border-radius:12px; font-size:14px; color:#ccc; margin-top: 20px;}
+    .kv { display:grid; grid-template-columns:120px 1fr; gap:8px; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🤖 AI Cross-Border Payment</h1>
+    
+    <div class="fx-dashboard">
+      <div class="fx-item">
+        <div class="fx-label">ETH/CNY</div>
+        <div class="fx-rate" id="rate-eth">---</div>
+      </div>
+      <div class="fx-item recommended">
+        <div class="ai-badge">AI Recommended</div>
+        <div class="fx-label">USDT/CNY</div>
+        <div class="fx-rate" id="rate-usdt">---</div>
+      </div>
+      <div class="fx-item">
+        <div class="fx-label">USDC/CNY</div>
+        <div class="fx-rate" id="rate-usdc">---</div>
+      </div>
+    </div>
+
+    <button id="btnConnect" style="margin-bottom: 20px;">1. Connect MetaMask</button>
+    
+    <div id="ai-input-area">
+        <input type="text" id="payeeAddress" placeholder="Recipient Address (0x...)">
+        
+        <div class="input-group">
+            <select id="fiatType" style="flex: 0.3;">
+                <option value="CNY">CNY</option>
+                <option value="USD">USD</option>
+                <option value="SGD">SGD</option>
+                <option value="EUR">EUR</option>
+            </select>
+            <input type="text" id="userQuery" style="flex: 1;" placeholder="e.g. Pay 100 for this order">
+            <select id="targetToken" style="flex: 0.3;">
+                <option value="ETH">ETH</option>
+                <option value="USDT">USDT</option>
+                <option value="USDC">USDC</option>
+            </select>
+        </div>
+        <button id="btnSendAi" disabled>2. Send AI Command</button>
+    </div>
+
+    <div class="status-panel">
+      <div class="kv">
+        <div><b>Status</b></div><div id="status">Ready</div>
+        <div><b>Account</b></div><div id="account">-</div>
+        <div><b>Intent ID</b></div><div id="intent">-</div>
+        <div><b>Details</b></div><div id="details">Waiting...</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const API = "http://127.0.0.1:8000"; 
+const el = (id)=>document.getElementById(id);
+
+// 模拟汇率数据更新 (实际可由后端通过 API 返回)
+function updateFxBoard(fiat) {
+    const mockRates = {
+        "CNY": { eth: "18542", usdt: "7.24", usdc: "7.23" },
+        "USD": { eth: "2560", usdt: "1.00", usdc: "1.00" },
+        "SGD": { eth: "3450", usdt: "1.35", usdc: "1.34" },
+        "EUR": { eth: "2350", usdt: "0.92", usdc: "0.91" }
+    };
+    const rates = mockRates[fiat];
+    el("rate-eth").textContent = rates.eth;
+    el("rate-usdt").textContent = rates.usdt;
+    el("rate-usdc").textContent = rates.usdc;
+}
+el("fiatType").onchange = (e) => updateFxBoard(e.target.value);
+updateFxBoard("CNY"); // 初始化
+
+let currentAccount = null;
+
+el("btnConnect").onclick = async () => {
+  const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+  currentAccount = accounts[0];
+  el("account").textContent = currentAccount;
+  el("btnSendAi").disabled = false;
+};
+
+el("btnSendAi").onclick = async () => {
+    const query = el("userQuery").value;
+    const payee = el("payeeAddress").value;
+    if(!query || !payee) return alert("Fill all fields");
+
+    el("status").textContent = "AI thinking...";
+    try {
+        const res = await fetch(`${API}/api/v1/intent`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ 
+                user_query: query, 
+                wallet_address: currentAccount,
+                payee_address: payee, 
+                fiat_type: el("fiatType").value, // 传法币
+                target_token: el("targetToken").value // 传目标代币
+            })
+        });
+        const data = await res.json();
+        el("intent").textContent = data.intent_id;
+        // ... (保持之前的轮询逻辑即可)
+    } catch (e) { alert(e.message); }
+};
+</script>
+</body>
+</html>
